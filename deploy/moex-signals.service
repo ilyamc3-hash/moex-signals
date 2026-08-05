@@ -1,0 +1,14 @@
+[Unit]
+Description=MOEX Signals scan
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/moex-signals
+# Секреты (TG_BOT_TOKEN, TG_CHAT_ID) не в git — задаются тут напрямую
+# или через файл вида .env (KEY=VALUE построчно, без кавычек, chmod 600).
+EnvironmentFile=/opt/moex-signals/.env
+ExecStart=/opt/moex-signals/venv/bin/python -m moex_signals.main scan
+User=www-data
+# Ретраи уже внутри кода; при полном фейле systemd просто залогирует

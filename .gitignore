@@ -1,0 +1,6 @@
+.env
+venv/
+signals.db
+*.log
+__pycache__/
+*.pyc

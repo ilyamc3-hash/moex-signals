@@ -1,0 +1,10 @@
+[Unit]
+Description=Run MOEX Signals scan on weekdays at 19:00 MSK
+
+[Timer]
+# ВАЖНО: проверь timezone VPS (timedatectl). Если сервер в UTC — это 16:00 UTC.
+OnCalendar=Mon..Fri 16:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
