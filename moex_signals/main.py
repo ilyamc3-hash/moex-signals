@@ -230,6 +230,12 @@ def run_scan() -> None:
     if found == 0:
         log.info("Сегодня без сигналов — это нормально для строгих фильтров.")
 
+    # Сводка тем же таймером сразу после скана — отдельный systemd timer не заводим.
+    # conn уже открыт и check_open_signals уже отработал выше в этом же вызове,
+    # поэтому берём daily_summary() напрямую, а не через run_summary()
+    # (не хотим второй раз дёргать check_open_signals — это лишний проход по ISS API).
+    send_telegram(daily_summary(conn))
+
 
 def run_backtest() -> None:
     tickers = universe()
