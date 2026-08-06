@@ -30,6 +30,7 @@ MOEX ISS API → отбор топ-20 ликвидных бумаг (динам�
 | `moex_signals/signals.py` | Фильтры, скоринг, стоп/тейк, карточка сигнала |
 | `moex_signals/backtest.py` | Бэктест той же прод-логики на истории + `check_outcome` (общая проверка WIN/LOSS для бэктеста и прода) |
 | `moex_signals/main.py` | Точка входа: `scan` / `backtest` / `summary` |
+| `moex_signals/bot.py` | Второй процесс: Telegram-команды `/pending` / `/results` (long polling, read-only) |
 
 ## Установка (VPS)
 
@@ -106,6 +107,42 @@ venv/bin/python -m moex_signals.main summary
 меньше `MIN_SAMPLE_FOR_CONFIDENCE` (config.py, по умолчанию 30) — сводка
 явно помечается как "мало данных". Повесить на отдельный systemd timer
 следом за `scan` (например, 19:10 МСК) по аналогии с `deploy/moex-signals.timer`.
+
+## Telegram-команды: /pending и /results
+
+Помимо разовых `scan`/`backtest`/`summary` (запускаются таймером и завершаются),
+есть второй, отдельный процесс — `moex_signals/bot.py`. Он не завершается:
+слушает входящие сообщения в Telegram через long polling (aiogram) и отвечает
+на команды, читая уже накопленные данные из `signals.db`. Генерацию сигналов,
+скоринг и фильтры не трогает — только читает.
+
+| Команда | Что делает |
+|---|---|
+| `/pending` | Открытые сигналы (`outcome IS NULL`): тикер, направление, паттерн, цена входа, стоп, тейк, дата свечи и сколько дней уже в ожидании |
+| `/results` | Статистика по закрытым сигналам: счёт WIN/LOSS/EXPIRED, winrate (с пометкой "мало данных" при n меньше `MIN_SAMPLE_FOR_CONFIDENCE`), разбивка по паттернам. Если закрытых сделок ещё нет — вежливое сообщение об этом вместо пустой статистики |
+
+Отвечает только владельцу — чат с `TG_CHAT_ID` из `.env`, чтобы данные о
+сделках не мог запросить кто угодно, кто напишет боту.
+
+Локальный запуск:
+
+```bash
+venv/bin/python -m moex_signals.bot
+# Windows: .\venv\Scripts\python.exe -m moex_signals.bot
+```
+
+### Прод: отдельный systemd-сервис (не таймер)
+
+Это долгоживущий процесс, а не разовый запуск, поэтому у него **нет** timer-юнита —
+только `.service` с `Type=simple`, который поднимается один раз и работает постоянно,
+параллельно с `moex-signals.timer`:
+
+```bash
+sudo cp deploy/moex-signals-bot.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now moex-signals-bot
+journalctl -u moex-signals-bot -f   # логи, в т.ч. видно "Run polling for bot @..."
+```
 
 ## Логи
 

@@ -1,0 +1,17 @@
+[Unit]
+Description=MOEX Signals Telegram bot (long polling, read-only /pending /results)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/moex-signals
+# Секреты (TG_BOT_TOKEN, TG_CHAT_ID) — тот же .env, что и у moex-signals.service.
+EnvironmentFile=/opt/moex-signals/.env
+ExecStart=/opt/moex-signals/venv/bin/python -m moex_signals.bot
+User=www-data
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
