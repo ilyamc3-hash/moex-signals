@@ -78,7 +78,7 @@ venv/bin/python -m moex_signals.main backtest
 Если по какому-то паттерну winrate стабильно ниже — отключай его
 (убери из `PATTERN_FUNCS` в `patterns.py`) или поднимай `MIN_SIGNAL_SCORE`.
 
-## Прод: systemd timer (запуск в 19:00 МСК по будням)
+## Прод: systemd timer (запуск в 23:55 МСК по будням)
 
 ```bash
 sudo cp deploy/moex-signals.service deploy/moex-signals.timer /etc/systemd/system/

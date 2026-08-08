@@ -103,7 +103,7 @@ def evaluate_last_candle(secid: str, df: pd.DataFrame) -> Signal | None:
     details: dict = {"pattern_dir": hit_dir}
 
     # фильтр 1: объём
-    vol_avg = df["volume"].rolling(config.VOLUME_LOOKBACK).mean().iloc[-1]
+    vol_avg = df["volume"].shift(1).rolling(config.VOLUME_LOOKBACK).mean().iloc[-1]
     vol_ratio = float(row["volume"] / vol_avg) if vol_avg and not np.isnan(vol_avg) else 0.0
     details["volume_ratio"] = round(vol_ratio, 2)
     if vol_ratio >= config.VOLUME_CONFIRM_RATIO:

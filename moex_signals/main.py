@@ -6,8 +6,9 @@
   python -m moex_signals.main backtest   — бэктест логики на истории по всем отобранным бумагам
   python -m moex_signals.main summary    — сводка по накопленным сигналам в Telegram
 
-Прод-режим: повесить `scan` на systemd-timer на 19:00 МСК по будням
-(после закрытия основной сессии) — cron внутри процесса не нужен.
+Прод-режим: повесить `scan` на systemd-timer на 23:55 МСК по будням
+(после закрытия вечерней сессии MOEX, 19:05-23:50 МСК — до этого момента
+дневная свеча ещё не финальна) — cron внутри процесса не нужен.
 `summary` имеет смысл вешать на отдельный timer следом, например на 19:10.
 """
 import json
@@ -64,6 +65,9 @@ log = logging.getLogger("main")
 
 def init_db() -> sqlite3.Connection:
     conn = sqlite3.connect(config.DB_PATH)
+    # WAL: таймер (scan/summary) и long-polling бот (bot.py) держат соединения
+    # с одной и той же БД параллельно — WAL надёжнее rollback-journal при конкурентном доступе.
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS signals (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

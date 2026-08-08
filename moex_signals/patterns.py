@@ -27,7 +27,7 @@ def engulfing(df: pd.DataFrame) -> pd.Series:
     o, c = df["open"], df["close"]
     po, pc = o.shift(1), c.shift(1)
 
-    body_ok = _body(df) > 0.5 * _body(df).rolling(20, min_periods=5).mean()
+    body_ok = _body(df) > 0.5 * _body(df).shift(1).rolling(20, min_periods=5).mean()
 
     bull = (pc < po) & (c > o) & (c >= po) & (o <= pc) & body_ok
     bear = (pc > po) & (c < o) & (c <= po) & (o >= pc) & body_ok
@@ -71,7 +71,7 @@ def morning_evening_star(df: pd.DataFrame) -> pd.Series:
     """
     o, c = df["open"], df["close"]
     body = _body(df)
-    avg_body = body.rolling(20, min_periods=5).mean()
+    avg_body = body.shift(1).rolling(20, min_periods=5).mean()
 
     long1 = body.shift(2) > avg_body.shift(2)
     small2 = body.shift(1) < 0.5 * avg_body.shift(1)

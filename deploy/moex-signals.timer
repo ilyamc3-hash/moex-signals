@@ -1,9 +1,12 @@
 [Unit]
-Description=Run MOEX Signals scan on weekdays at 19:00 MSK
+Description=Run MOEX Signals scan on weekdays at 23:55 MSK
 
 [Timer]
-# ВАЖНО: проверь timezone VPS (timedatectl). Если сервер в UTC — это 16:00 UTC.
-OnCalendar=Mon..Fri 16:00 UTC
+# ВАЖНО: проверь timezone VPS (timedatectl). Если сервер в UTC — это 20:55 UTC.
+# Запуск после закрытия вечерней сессии MOEX (19:05-23:50 МСК): до этого момента
+# дневная свеча ещё не финальна и может измениться, а бэктест видит только
+# финальные свечи — более ранний запуск давал расхождение прод/бэктест.
+OnCalendar=Mon..Fri 20:55 UTC
 Persistent=true
 
 [Install]
