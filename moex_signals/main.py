@@ -99,25 +99,38 @@ def save_signal(conn: sqlite3.Connection, s: Signal) -> bool:
         return False
 
 
-def check_open_signals(conn: sqlite3.Connection) -> None:
+def check_open_signals(conn: sqlite3.Connection) -> list[dict]:
     """
     Для сигналов без исхода (outcome IS NULL) проверяет по свежим свечам,
     задела ли цена стоп или тейк — используя ту же check_outcome, что и бэктест.
     Если прошло OUTCOME_HORIZON_DAYS свечей и ничего не задето — статус EXPIRED
     (аналог "OPEN" в бэктесте: горизонт вышел, исход не засчитан ни в WIN, ни в LOSS).
     Ошибка по одной бумаге не прерывает проверку остальных.
+
+    Вызывается и из run_scan/run_summary (раз в день), и из отдельного
+    периодического таска в bot.py (каждые 15-30 минут в течение сессии MOEX,
+    для мгновенных уведомлений о закрытии) — оба процесса пишут в одну и ту
+    же signals.db. UPDATE идёт с условием "AND outcome IS NULL", поэтому если
+    оба вызова успеют выбрать один и тот же ещё открытый сигнал, обновит его
+    только тот, чей UPDATE выполнится первым — второй получит rowcount=0 и не
+    попадёт в возвращаемый список (без двойной пометки и двойного уведомления).
+
+    Возвращает список сигналов, которые закрылись именно в этом вызове
+    (для мгновенных уведомлений в bot.py) — секид, направление, паттерн,
+    цена входа/стоп/тейк, дата сигнала и итоговый outcome.
     """
     rows = conn.execute(
-        "SELECT id, secid, date, direction, stop, take FROM signals WHERE outcome IS NULL"
+        "SELECT id, secid, date, direction, pattern, price, stop, take "
+        "FROM signals WHERE outcome IS NULL"
     ).fetchall()
     if not rows:
-        return
+        return []
 
     by_secid: dict[str, list[tuple]] = {}
     for row in rows:
         by_secid.setdefault(row[1], []).append(row)
 
-    updated = 0
+    closed: list[dict] = []
     for secid, sig_rows in by_secid.items():
         try:
             df = get_candles(secid)
@@ -127,23 +140,31 @@ def check_open_signals(conn: sqlite3.Connection) -> None:
         if df.empty:
             continue
 
-        for sig_id, _secid, sig_date, direction, stop, take in sig_rows:
+        for sig_id, _secid, sig_date, direction, pattern, price, stop, take in sig_rows:
             future = df[df["date"] > pd.Timestamp(sig_date)]
             if future.empty:
                 continue
             outcome = check_outcome(direction, stop, take, future.head(config.OUTCOME_HORIZON_DAYS))
             if outcome in ("WIN", "LOSS"):
-                conn.execute(
-                    "UPDATE signals SET outcome=?, outcome_at=CURRENT_TIMESTAMP WHERE id=?",
-                    (outcome, sig_id))
-                updated += 1
+                new_outcome = outcome
             elif len(future) >= config.OUTCOME_HORIZON_DAYS:
-                conn.execute(
-                    "UPDATE signals SET outcome='EXPIRED', outcome_at=CURRENT_TIMESTAMP WHERE id=?",
-                    (sig_id,))
-                updated += 1
+                new_outcome = "EXPIRED"
+            else:
+                continue
+
+            cur = conn.execute(
+                "UPDATE signals SET outcome=?, outcome_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND outcome IS NULL",
+                (new_outcome, sig_id))
+            if cur.rowcount:
+                closed.append({
+                    "secid": secid, "direction": direction, "pattern": pattern,
+                    "price": price, "stop": stop, "take": take,
+                    "date": sig_date, "outcome": new_outcome,
+                })
     conn.commit()
-    log.info("Проверка открытых сигналов: обновлено %d из %d", updated, len(rows))
+    log.info("Проверка открытых сигналов: обновлено %d из %d", len(closed), len(rows))
+    return closed
 
 
 def daily_summary(conn: sqlite3.Connection) -> str:
