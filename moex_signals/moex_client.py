@@ -21,7 +21,8 @@ def _get(url: str, params: dict | None = None) -> dict:
     last_exc = None
     for attempt in range(1, config.HTTP_RETRIES + 1):
         try:
-            r = requests.get(url, params=params, timeout=config.HTTP_TIMEOUT)
+            r = requests.get(url, params=params, timeout=config.HTTP_TIMEOUT,
+                             verify=config.ISS_CA_BUNDLE)
             r.raise_for_status()
             return r.json()
         except Exception as e:  # noqa: BLE001 — логируем и повторяем любую сетевую ошибку

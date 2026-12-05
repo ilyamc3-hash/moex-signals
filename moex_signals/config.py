@@ -3,6 +3,8 @@
 Все настройки в одном месте — ничего не зашито в логику.
 """
 import os
+import tempfile
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -13,6 +15,42 @@ ISS_BASE = "https://iss.moex.com/iss"
 ENGINE = "stock"
 MARKET = "shares"
 BOARD = "TQBR"          # основной режим торгов акциями
+
+
+def _iss_ca_bundle() -> str | bool:
+    """
+    С августа 2026 ISS отдаёт TLS-сертификаты НУЦ Минцифры (Russian Trusted Root/Sub CA).
+    Их нет в стандартном наборе корневых сертификатов (certifi / системное хранилище),
+    поэтому любой запрос падал с SSLError: "self-signed certificate in certificate chain"
+    и скан молча не доходил до отправки в Telegram.
+
+    Собираем свой bundle: системные CA (certifi) + российские корневой и промежуточный
+    из каталога certs/. Переопределяется переменной окружения MOEX_CA_BUNDLE.
+    """
+    env = os.environ.get("MOEX_CA_BUNDLE")
+    if env:
+        return env
+
+    certs_dir = Path(__file__).resolve().parent.parent / "certs"
+    ru_certs = [certs_dir / "russian_trusted_root_ca.pem",
+                certs_dir / "russian_trusted_sub_ca.pem"]
+    if not all(p.exists() for p in ru_certs):
+        return True   # нет файлов — работает системное хранилище (как раньше)
+
+    try:
+        import certifi
+        base = Path(certifi.where()).read_text(encoding="utf-8")
+    except Exception:  # noqa: BLE001 — без certifi останутся только российские CA
+        base = ""
+
+    payload = base + "\n" + "".join(p.read_text(encoding="utf-8") + "\n" for p in ru_certs)
+    bundle = Path(tempfile.gettempdir()) / "moex_ca_bundle.pem"
+    if not bundle.exists() or bundle.read_text(encoding="utf-8") != payload:
+        bundle.write_text(payload, encoding="utf-8")
+    return str(bundle)
+
+
+ISS_CA_BUNDLE = _iss_ca_bundle()   # verify= для запросов к ISS
 
 # --- Динамический отбор бумаг ---
 TOP_N = 20              # сколько самых ликвидных бумаг отслеживать

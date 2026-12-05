@@ -285,11 +285,60 @@ def run_summary() -> None:
     send_telegram(daily_summary(conn))
 
 
+def check_env() -> None:
+    """Быстрая диагностика на сервере: жив ли ISS (в первую очередь TLS) и Telegram."""
+    print(f"CA bundle для ISS: {config.ISS_CA_BUNDLE}")
+    try:
+        df = get_candles("SBER", days=10)
+        last = df["date"].iloc[-1].date() if len(df) else "—"
+        print(f"ISS: OK, свечей SBER: {len(df)}, последняя: {last}")
+    except Exception as e:  # noqa: BLE001 — это диагностика, показываем как есть
+        print(f"ISS: ОШИБКА — {type(e).__name__}: {e}")
+
+    if not config.TG_BOT_TOKEN or not config.TG_CHAT_ID:
+        print("Telegram: не настроен (TG_BOT_TOKEN / TG_CHAT_ID пусты)")
+        return
+    try:
+        r = requests.get(f"https://api.telegram.org/bot{config.TG_BOT_TOKEN}/getMe",
+                         timeout=config.HTTP_TIMEOUT)
+        data = r.json()
+        if data.get("ok"):
+            print(f"Telegram: OK, бот @{data['result']['username']} (chat_id {config.TG_CHAT_ID})")
+        else:
+            print(f"Telegram: ОШИБКА — {data.get('description')}")
+    except Exception as e:  # noqa: BLE001
+        print(f"Telegram: ОШИБКА — {type(e).__name__}: {e}")
+
+
+def alert_failure(mode: str, exc: BaseException) -> None:
+    """Раньше при падении скана бот просто замолкал — теперь приходит алерт в TG."""
+    try:
+        send_telegram(
+            f"⚠️ MOEX Signals: режим «{mode}» упал\n"
+            f"{type(exc).__name__}: {exc}\n\n"
+            f"Сигналы/сводка не отправлены. Логи: journalctl -u moex-signals")
+    except Exception:  # noqa: BLE001 — алерт не должен маскировать исходную ошибку
+        log.exception("Не удалось отправить алерт в Telegram")
+
+
+def run_with_alert(mode: str, fn) -> None:
+    try:
+        fn()
+    except Exception as exc:
+        log.exception("Режим «%s» завершился ошибкой", mode)
+        alert_failure(mode, exc)
+        raise
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "scan"
     if mode == "backtest":
         run_backtest()
     elif mode == "summary":
-        run_summary()
+        run_with_alert("summary", run_summary)
+    elif mode == "check":
+        check_env()
+    elif mode == "scan":
+        run_with_alert("scan", run_scan)
     else:
-        run_scan()
+        raise SystemExit(f"Неизвестный режим «{mode}»: scan | summary | backtest | check")
